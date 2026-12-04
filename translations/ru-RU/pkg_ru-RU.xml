@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension type="file" version="3.2" method="upgrade">
 	<name>Английская упаковка для Flexicontent</name>
-	<version>4.0</version>
+	<version>4.1</version>
 	<creationDate/>
 	<author>Flexicontent.org</author>
 	<authorEmail>traduction@Flexicontent.org</authorEmail>
@@ -204,7 +204,7 @@
 		<files folder="plugins/flexicontent_fields/toolbar/language/ru-RU" target="administrator/language/ru-RU">
 			<filename>ru-RU.plg_flexicontent_fields_toolbar.ini</filename>
 		</files>
-		<files folder="plugins/flexicontent_fields/weblink/language/en-GB" target="administrator/language/ru-RU">
+		<files folder="плагины/flexicontent_fields/weblink/language/ru" target="administrator/language/ru-RU">
 			<filename>ru-RU.plg_flexicontent_fields_weblink.ini</filename>
 		</files>
 		</fileset>
