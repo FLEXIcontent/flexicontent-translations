@@ -1,9 +1,18 @@
 name: Build and Release
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build only (no release, no version commit/push)'
+        type: boolean
+        default: false
 
 env:
   tag_name: 'latest'
+
+permissions:
+  contents: write
 
 jobs:
   build_and_release:
@@ -11,6 +20,46 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Bump version (4.X)
+        id: bump
+        run: |
+          CURRENT=$(python3 -c "import re; t=open('translationlist_flexicontent.xml',encoding='utf-8').read(); m=re.search(r'version=\"(4\.(\d+))\"',t); print('4.'+m.group(2) if m else '')")
+          if [ -z "$CURRENT" ]; then echo "Could not read current version"; exit 1; fi
+          MINOR=$(echo "$CURRENT" | cut -d. -f2)
+          NEXT="4.$((MINOR+1))"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "Bumping version: $CURRENT -> $NEXT"
+          python3 - <<'PY' "$NEXT"
+          import re, sys, glob, os
+          v = sys.argv[1]
+          # translation list (attribute form)
+          p='translationlist_flexicontent.xml'
+          s=open(p,encoding='utf-8').read()
+          s2,n=re.subn(r'(version=\")(4\.\d+)(\")', r'\g<1>'+v+r'\3', s)
+          if n==0: raise SystemExit('no version attrs updated in '+p)
+          open(p,'w',encoding='utf-8').write(s2)
+          print(p, 'updated', n)
+          # local details (element form)
+          for p in sorted(glob.glob('local-details/*_details.xml')):
+              s=open(p,encoding='utf-8').read()
+              s2,n=re.subn(r'(<version>)\s*4\.\d+\s*(</version>)', r'\g<1>'+v+r'\2', s, count=1)
+              if n:
+                  open(p,'w',encoding='utf-8').write(s2)
+                  print(p, 'updated')
+              else:
+                  raise SystemExit('no <version> tag in '+p)
+          # source manifest (keep extension schema version attribute untouched)
+          p='resources/pkg_en-GB.xml'
+          s=open(p,encoding='utf-8').read()
+          s2,n=re.subn(r'(<version>)\s*[^<]+\s*(</version>)', r'\g<1>'+v+r'\2', s, count=1)
+          if n==0: raise SystemExit('no <version> tag in '+p)
+          open(p,'w',encoding='utf-8').write(s2)
+          print(p, 'updated')
+          PY
 
       - name: crowdin action
         uses: crowdin/github-action@v2
@@ -32,9 +81,20 @@ jobs:
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
       - name: Build
+        env:
+          VERSION: ${{ steps.bump.outputs.next }}
         run: ./build.sh
 
+      - name: Upload packages (dry run)
+        if: ${{ inputs.dry_run == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: language-packages-${{ steps.bump.outputs.next }}
+          path: ./distribution/*.zip
+          if-no-files-found: error
+
       - name: Create Release
+        if: ${{ inputs.dry_run != true }}
         uses: softprops/action-gh-release@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -57,9 +117,22 @@ jobs:
             ./distribution/tr-TR.zip
             ./distribution/zh-TW.zip
           tag_name: ${{ env.tag_name }}
-          name: Release ${{ env.tag_name }}
-          body: Auto-generated release from ${{ env.tag_name }}
+          name: Release ${{ steps.bump.outputs.next }}
+          body: Auto-generated release ${{ steps.bump.outputs.next }} (tag ${{ env.tag_name }})
           generate_release_notes: false
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
+
+      - name: Commit bumped version metadata
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add translationlist_flexicontent.xml local-details/*_details.xml resources/pkg_en-GB.xml
+          if git diff --staged --quiet; then
+            echo "No version metadata changes to commit"
+          else
+            git commit -m "Bump language package version to ${{ steps.bump.outputs.next }}"
+            git push origin HEAD:master
+          fi
